@@ -232,18 +232,16 @@ class SenseableBase(object):
         net = self._at(nets, index)
         production = self._at(breakdown.get("production_kwh"), index)
         day_total = solar_data.get("total", {})
+        day_exported = sum(v for v in nets if isinstance(v, (int, float)) and v > 0)
+        day_imported = sum(-v for v in nets if isinstance(v, (int, float)) and v < 0)
         to_grid = self._rescale(
-            max(0.0, net),
-            sum(v for v in nets if isinstance(v, (int, float)) and v > 0),
-            day_total.get("to_grid_kwh"),
+            max(0.0, net), day_exported, day_total.get("to_grid_kwh")
         )
         from_grid = self._rescale(
-            max(0.0, -net),
-            sum(-v for v in nets if isinstance(v, (int, float)) and v < 0),
-            day_total.get("from_grid_kwh"),
+            max(0.0, -net), day_imported, day_total.get("from_grid_kwh")
         )
         solar_to_home = min(max(0.0, production - to_grid), consumption)
-        return self._transform_usage_response(
+        transformed = self._transform_usage_response(
             hour,
             {
                 "total": {
@@ -257,6 +255,22 @@ class SenseableBase(object):
                 }
             },
         )
+        # Grid energy cancelled inside the day's hours so far; the change between
+        # two fetches is the grid flow the hourly nets hid in between.
+        transformed["netted_to_grid"] = self._netted(
+            day_total.get("to_grid_kwh"), day_exported
+        )
+        transformed["netted_from_grid"] = self._netted(
+            day_total.get("from_grid_kwh"), day_imported
+        )
+        return transformed
+
+    @staticmethod
+    def _netted(actual_total, net_total: float) -> Optional[float]:
+        """Return how much of actual_total the hourly nets do not account for."""
+        if not isinstance(actual_total, (int, float)):
+            return None
+        return actual_total - net_total
 
     def _update_device_trends(self, scale: Scale):
         consumption = self._trend_data[scale].get("consumption", {})

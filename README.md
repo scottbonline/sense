@@ -79,6 +79,14 @@ in place. Usage, per-device energy and production are exact; `from_grid` and `to
 approximated from the hourly net, rescaled so the day matches the API's exact totals.
 Hours may be fetched in any order, not just ascending/completed ones.
 
+For exact per-hour grid flow, `netted_to_grid` and `netted_from_grid` give the grid
+energy the hourly nets have cancelled out so far that day: the day's `to_grid` or
+`from_grid` total minus the sum of its positive or negative hourly nets, both read from
+the same response as the hour. The change between two fetches of the same day is the
+grid flow hidden inside the hours in between. Add it to `max(0, net_production)` for
+`to_grid` and to `max(0, -net_production)` for `from_grid`, so the hour's
+`from_grid - to_grid` stays equal to `-net_production`.
+
 You can also fetch the current, in-progress hour — its values are partial and to-date,
 growing until the hour ends:
 
