@@ -7,7 +7,7 @@ from datetime import timezone
 
 import aiohttp
 import msgpack
-import websockets
+from websockets.asyncio.client import connect as ws_connect
 
 from .sense_api import *
 from .sense_exceptions import *
@@ -188,7 +188,7 @@ class ASyncSenseable(SenseableBase):
         """
         url = WS_URL % (self.sense_monitor_id, self.sense_access_token)
         # hello, features, [updates,] data
-        async with websockets.connect(
+        async with ws_connect(
             url, ssl=self.ssl_context, additional_headers={"Accept": "application/x-msgpack"}
         ) as ws:
             unpacker = msgpack.Unpacker(raw=False)
