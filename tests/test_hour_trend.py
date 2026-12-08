@@ -45,6 +45,7 @@ async def test_netted_grid_energy():
 
     assert sense.get_stat(Scale.HOUR, "netted_to_grid") == pytest.approx(0.3)
     assert sense.get_stat(Scale.HOUR, "netted_from_grid") == pytest.approx(0.3)
+    assert sense.netted_grid(Scale.HOUR) == pytest.approx(0.3)
     assert sense.get_stat(Scale.HOUR, "net_production") == -0.5
 
 

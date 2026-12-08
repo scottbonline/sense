@@ -503,6 +503,16 @@ class SenseableBase(object):
             return data.get("total", 0)
         return data
 
+    def netted_grid(self, scale: Scale) -> float:
+        """Return the day's grid energy the hourly nets cancel out, as of the fetch.
+
+        Both directions cancel out equally, so their average evens out rounding.
+        """
+        return (
+            self.get_stat(scale, "netted_to_grid")
+            + self.get_stat(scale, "netted_from_grid")
+        ) / 2
+
     def get_trend(self, scale: str, key: any) -> float:
         """Return trend data item from last update."""
         if isinstance(key, bool):

@@ -1,5 +1,6 @@
 from .sense_api import SenseableBase, Scale, SenseDevice, TREND_SCALES
 from .sense_exceptions import *
+from .hourly_grid import HourlyGridFlow
 
 from .senseable import Senseable
 from .asyncsenseable import ASyncSenseable
