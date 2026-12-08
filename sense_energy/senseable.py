@@ -262,6 +262,30 @@ class Senseable(SenseableBase):
             self._trend_data[scale] = self._transform_usage_response(usage_data, solar_data)
         self._update_device_trends(scale)
 
+    def get_hourly_trends(
+        self, dt: datetime = None
+    ) -> Dict[datetime, HourTrend]:
+        """Return every hour so far of the monitor's local day containing dt.
+
+        One fetch covers the whole day, keyed by the UTC start of each hour. The
+        last hour of the current day is still in progress.
+        """
+        now = datetime.now(timezone.utc)
+        if not self._monitor:
+            self.get_monitor_data()
+        start = self._format_trend_start(dt or now)
+        usage_data = self._api_call(
+            f"app/monitors/{self.sense_monitor_id}/history/usage"
+            + f"?scale=DAY&start={start}"
+        )
+        solar_data = None
+        if self._monitor.get("solar_configured"):
+            solar_data = self._api_call(
+                f"app/monitors/{self.sense_monitor_id}/history/usage/solar"
+                + f"?scale=DAY&start={start}"
+            )
+        return self._hours_of_day(usage_data, solar_data, now)
+
     def update_trend_data(self, dt=None):
         """Update trend data of all scales from API.
         Optionally set a date to fetch data from."""

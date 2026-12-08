@@ -1,6 +1,7 @@
+from dataclasses import dataclass
 from enum import Enum, auto
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Dict, Optional
 import ciso8601
 import uuid
 from .sense_exceptions import *
@@ -13,6 +14,21 @@ RATE_LIMIT = 60
 
 MIN_VERSION_REALTIME_UPDATE_API = "1.64"
 SW_VERSION_CHECK_INTERVAL = 86400 # 1 day
+
+
+@dataclass(frozen=True)
+class HourTrend:
+    """The energy of one clock hour, in kWh.
+
+    net_production is positive when exporting. netted_grid is the day's grid energy
+    the hourly nets cancel out, as of the fetch; see HourlyGridFlow.
+    """
+
+    start: datetime
+    consumption: float
+    production: float
+    net_production: float
+    netted_grid: float
 
 
 class Scale(Enum):
@@ -493,15 +509,62 @@ class SenseableBase(object):
         return update + timedelta(seconds=seconds, microseconds=microseconds)
 
     def get_stat(self, scale: Scale, key: str) -> float:
+        return self._stat(self._trend_data.get(scale, {}), key)
+
+    @staticmethod
+    def _stat(trend: dict, key: str) -> float:
+        """Return a stat of transformed trend data, or 0 if it has none."""
         key = "consumption" if key == "usage" else key
-        if scale not in self._trend_data or key not in self._trend_data[scale]:
-            return 0
-        data = self._trend_data[scale][key]
+        data = trend.get(key)
         if not isinstance(data, (dict, float, int)):
             return 0
         if isinstance(data, dict):
             return data.get("total", 0)
         return data
+
+    def netted_grid(self, scale: Scale) -> float:
+        """Return the day's grid energy the hourly nets cancel out, as of the fetch.
+
+        Both directions cancel out equally, so their average evens out rounding.
+        """
+        return self._netted_grid(self._trend_data.get(scale, {}))
+
+    @classmethod
+    def _netted_grid(cls, trend: dict) -> float:
+        return (
+            cls._stat(trend, "netted_to_grid") + cls._stat(trend, "netted_from_grid")
+        ) / 2
+
+    def _hours_of_day(
+        self, usage_data: dict, solar_data: Optional[dict], now: datetime
+    ) -> Dict[datetime, HourTrend]:
+        """Return every hour of a DAY response that has started by now.
+
+        The API reports hours still to come as 0, so they are left out.
+        """
+        try:
+            day_start = ciso8601.parse_datetime(usage_data.get("start", ""))
+        except (ValueError, TypeError):
+            return {}
+        totals = usage_data.get("consumption", {}).get("usage_breakdown_kwh")
+        if not isinstance(totals, list):
+            return {}
+        hours = {}
+        for index in range(len(totals)):
+            start = (day_start + timedelta(hours=index)).astimezone(timezone.utc)
+            if start >= now:
+                break
+            trend = self._transform_hour_response(start, usage_data, solar_data)
+            if trend is None:
+                continue
+            hours[start] = HourTrend(
+                start=start,
+                consumption=self._stat(trend, "consumption"),
+                production=self._stat(trend, "production"),
+                net_production=self._stat(trend, "net_production"),
+                netted_grid=self._netted_grid(trend),
+            )
+        return hours
 
     def get_trend(self, scale: str, key: any) -> float:
         """Return trend data item from last update."""
