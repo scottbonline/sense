@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from sense_energy import ASyncSenseable, Scale
+from sense_energy import ASyncSenseable, Scale, Senseable
 
 DAY_START = datetime(2024, 6, 1, 7, tzinfo=timezone.utc)
 
@@ -76,3 +76,101 @@ async def test_netted_without_day_total():
     assert sense._trend_data[Scale.HOUR]["netted_to_grid"] is None
     assert sense._trend_data[Scale.HOUR]["netted_from_grid"] is None
     assert sense.get_stat(Scale.HOUR, "to_grid") == 2.0
+
+
+def _day_client(sense, usage, solar, solar_configured=True):
+    sense.sense_monitor_id = "1"
+    sense._monitor = {"solar_configured": solar_configured}
+    calls = []
+
+    def api_call(url, payload={}, retry=False):
+        calls.append(url)
+        return solar if "/solar" in url else usage
+
+    return calls, api_call
+
+
+@pytest.mark.asyncio
+async def test_hourly_trends_of_a_day():
+    sense = ASyncSenseable()
+    usage, solar = _responses([-1.0, 2.0, -0.5, None], 2.3, 1.8)
+    calls, api_call = _day_client(sense, usage, solar)
+
+    async def async_api_call(url, payload={}, retry=False):
+        return api_call(url, payload, retry)
+
+    sense._api_call = async_api_call
+    hours = await sense.get_hourly_trends(DAY_START + timedelta(hours=2))
+
+    assert len(calls) == 2
+    assert list(hours) == [DAY_START + timedelta(hours=index) for index in range(4)]
+    assert all(hour.tzinfo == timezone.utc for hour in hours)
+    third = hours[DAY_START + timedelta(hours=2)]
+    assert third.start == DAY_START + timedelta(hours=2)
+    assert third.consumption == 1.0
+    assert third.net_production == -0.5
+    # Every hour of one response reads the same day-to-date netted energy.
+    assert [hour.netted_grid for hour in hours.values()] == pytest.approx([0.3] * 4)
+    assert hours[DAY_START + timedelta(hours=3)].net_production == 0.0
+
+
+@pytest.mark.asyncio
+async def test_hourly_trends_leave_out_hours_to_come():
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    day_start = now - timedelta(hours=2)
+    usage, solar = _responses([0.5, 0.5] + [0.0] * 22, 1.0, 0.0)
+    usage["start"] = solar["start"] = day_start.isoformat()
+    sense = ASyncSenseable()
+    _, api_call = _day_client(sense, usage, solar)
+
+    async def async_api_call(url, payload={}, retry=False):
+        return api_call(url, payload, retry)
+
+    sense._api_call = async_api_call
+    hours = await sense.get_hourly_trends()
+
+    # The hour in progress is the last one.
+    assert list(hours) == [day_start + timedelta(hours=index) for index in range(3)]
+
+
+@pytest.mark.asyncio
+async def test_hourly_trends_without_solar():
+    sense = ASyncSenseable()
+    usage, _ = _responses([0.0, 0.0], None, None)
+    calls, api_call = _day_client(sense, usage, None, solar_configured=False)
+
+    async def async_api_call(url, payload={}, retry=False):
+        return api_call(url, payload, retry)
+
+    sense._api_call = async_api_call
+    hours = await sense.get_hourly_trends(DAY_START)
+
+    assert len(calls) == 1
+    assert [
+        (hour.consumption, hour.production, hour.net_production, hour.netted_grid)
+        for hour in hours.values()
+    ] == [(1.0, 0, 0, 0), (1.0, 0, 0, 0)]
+
+
+@pytest.mark.asyncio
+async def test_hourly_trends_of_an_unreadable_day():
+    sense = ASyncSenseable()
+    calls, api_call = _day_client(sense, {"start": "not a date"}, None)
+
+    async def async_api_call(url, payload={}, retry=False):
+        return api_call(url, payload, retry)
+
+    sense._api_call = async_api_call
+
+    assert await sense.get_hourly_trends(DAY_START) == {}
+
+
+def test_hourly_trends_sync():
+    sense = Senseable()
+    usage, solar = _responses([-1.0, 2.0], 2.0, 1.0)
+    calls, sense._api_call = _day_client(sense, usage, solar)
+
+    hours = sense.get_hourly_trends(DAY_START)
+
+    assert len(calls) == 2
+    assert [hour.net_production for hour in hours.values()] == [-1.0, 2.0]

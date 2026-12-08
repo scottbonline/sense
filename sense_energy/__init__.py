@@ -1,4 +1,4 @@
-from .sense_api import SenseableBase, Scale, SenseDevice, TREND_SCALES
+from .sense_api import SenseableBase, Scale, SenseDevice, TREND_SCALES, HourTrend
 from .sense_exceptions import *
 from .hourly_grid import HourlyGridFlow
 
