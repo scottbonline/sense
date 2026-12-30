@@ -8,7 +8,7 @@ setup(
     name="sense_energy",
     packages=["sense_energy"],
     install_requires=[
-        "async_timeout>=3.0.1",
+        "async_timeout>=3.0.1; python_version < '3.11'",
         "ciso8601",
         "orjson",
         "requests",

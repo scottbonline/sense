@@ -1,4 +1,4 @@
-async_timeout
+async_timeout; python_version < "3.11"
 orjson
 requests
 websocket-client
